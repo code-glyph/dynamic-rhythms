@@ -1,8 +1,10 @@
 """
 Spark Streaming job: consume storm events and power outages from Kafka,
 aggregate to county-level 15-minute intervals, write to MinIO/parquet or console.
-Run with:
-  spark-submit --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.0 stream_app.py
+
+Run (package must match your Spark version):
+  Spark 3.5:  spark-submit --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.0 stream_app.py
+  Spark 4.1:  spark-submit --packages org.apache.spark:spark-sql-kafka-0-10_2.13:4.1.1 stream_app.py
 """
 import os
 import sys
@@ -68,16 +70,13 @@ def main():
     ).withColumn(
         "county_fips",
         F.concat(F.lpad(F.col("STATE_FIPS"), 2, "0"), F.lpad(F.col("CZ_FIPS"), 3, "0")),
-    ).withColumn(
-        "window_ts",
-        F.window(F.col("event_ts"), f"{WINDOW_MINUTES} minutes").start,
-    )
+    ).withWatermark("event_ts", "10 minutes")
 
     storms_agg = (
-        storms_df.groupBy("county_fips", "window_ts")
+        storms_df.groupBy("county_fips", F.window(F.col("event_ts"), f"{WINDOW_MINUTES} minutes"))
         .agg(
             F.count("*").alias("storm_event_count"),
-            F.countDistinct("EVENT_TYPE").alias("event_type_count"),
+            F.approx_count_distinct("EVENT_TYPE").alias("event_type_count"),
         )
         .withColumn("source", F.lit("noaa_storm"))
     )
@@ -95,11 +94,11 @@ def main():
         .withColumn("county_fips", F.coalesce(F.get_json_object(F.col("json_str"), "$.county_fips"), F.get_json_object(F.col("json_str"), "$.fips")))
         .withColumn("ts_str", F.coalesce(F.get_json_object(F.col("json_str"), "$.timestamp"), F.get_json_object(F.col("json_str"), "$.datetime")))
         .withColumn("event_ts", F.coalesce(F.to_timestamp(F.col("ts_str")), F.col("kafka_ts")))
-        .withColumn("window_ts", F.window(F.col("event_ts"), f"{WINDOW_MINUTES} minutes").start)
         .filter(F.col("county_fips").isNotNull())
+        .withWatermark("event_ts", "10 minutes")
     )
     outages_agg = (
-        outages_df.groupBy("county_fips", "window_ts")
+        outages_df.groupBy("county_fips", F.window(F.col("event_ts"), f"{WINDOW_MINUTES} minutes"))
         .agg(F.count("*").alias("outage_record_count"))
         .withColumn("source", F.lit("eaglei_outage"))
     )

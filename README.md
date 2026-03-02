@@ -46,9 +46,15 @@ python -m ingest.outage_producer data/outages_sample.csv --limit 10000
 
 ### 4. Spark Streaming (15-min county-level streams)
 
+Use the Kafka connector that matches your Spark version (wrong version causes `NoSuchMethodError`):
+
 ```bash
 export KAFKA_BOOTSTRAP_SERVERS=localhost:29092
+# Spark 3.5:
 spark-submit --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.0 \
+  dynamic-rhythms/streaming/stream_app.py
+# Spark 4.1 (e.g. Homebrew apache-spark):
+spark-submit --packages org.apache.spark:spark-sql-kafka-0-10_2.13:4.1.1 \
   dynamic-rhythms/streaming/stream_app.py
 ```
 
