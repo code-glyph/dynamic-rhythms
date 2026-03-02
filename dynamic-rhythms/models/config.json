@@ -1,0 +1,9 @@
+{
+  "feature_cols": [
+    "t2m_lag0",
+    "tp_lag0"
+  ],
+  "seq_len": 12,
+  "threshold": 0.10578664459828889,
+  "alpha": 0.1
+}

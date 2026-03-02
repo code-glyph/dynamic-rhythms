@@ -20,8 +20,13 @@ logger = logging.getLogger(__name__)
 
 def produce_storm_events(csv_path: str, limit: int | None = None) -> None:
     """Read storm events CSV and produce each row as JSON to Kafka."""
+    csv_path = Path(csv_path)
+    if not csv_path.exists():
+        logger.warning("CSV not found: %s. Create sample with: python -m scripts.generate_sample_data", csv_path)
+        return
     try:
         from kafka import KafkaProducer
+        from kafka.errors import NoBrokersAvailable
     except ImportError:
         logger.error("Install kafka-python: pip install kafka-python")
         raise
@@ -32,10 +37,17 @@ def produce_storm_events(csv_path: str, limit: int | None = None) -> None:
     # Drop completely null columns for smaller payloads
     df = df.dropna(axis=1, how="all")
 
-    producer = KafkaProducer(
-        bootstrap_servers=KAFKA_BOOTSTRAP_SERVERS,
-        value_serializer=lambda v: json.dumps(v, default=str).encode("utf-8"),
-    )
+    try:
+        producer = KafkaProducer(
+            bootstrap_servers=KAFKA_BOOTSTRAP_SERVERS,
+            value_serializer=lambda v: json.dumps(v, default=str).encode("utf-8"),
+        )
+    except NoBrokersAvailable:
+        logger.warning(
+            "Kafka not available at %s. Start with: docker compose up -d zookeeper kafka",
+            KAFKA_BOOTSTRAP_SERVERS,
+        )
+        return
     sent = 0
     for _, row in df.iterrows():
         msg = row.dropna().astype(str).to_dict()
